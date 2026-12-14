@@ -12,6 +12,7 @@ from tokwhy import __version__, loader, report
 from tokwhy.analysis import explain, explain_limit
 from tokwhy.analysis.limit import Window
 from tokwhy.models import Agent
+from tokwhy.style import PLAIN, Style
 
 
 def _agent(value: str) -> Agent | None:
@@ -29,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Explain why a Codex or Claude Code session used up its tokens.",
     )
     parser.add_argument("--version", action="version", version=f"tokwhy {__version__}")
+    parser.add_argument("--no-color", action="store_true", help="disable colour")
     commands = parser.add_subparsers(dest="command", required=True)
 
     listing = commands.add_parser("list", help="list recent sessions")
@@ -38,7 +40,10 @@ def build_parser() -> argparse.ArgumentParser:
     why = commands.add_parser("explain", help="explain what used up one session's tokens")
     why.add_argument("session", nargs="?", default="latest", help="id, id prefix, path or 'latest'")
     why.add_argument("--agent", choices=["codex", "claude", "all"], default="all")
-    why.add_argument("--json", action="store_true", help="print JSON")
+    output = why.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="print JSON")
+    output.add_argument("--markdown", "--md", action="store_true", help="print a Markdown report")
+    why.add_argument("--full", action="store_true", help="show every detail line")
 
     limit = commands.add_parser("limit", help="explain which sessions used up a limit window")
     limit.add_argument("--agent", choices=["codex", "claude"], default="codex")
@@ -50,15 +55,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    style = PLAIN if args.no_color else Style.auto()
     try:
         if args.command == "list":
-            paths = islice(loader.iter_sessions(_agent(args.agent)), args.limit)
+            paths = list(islice(loader.iter_sessions(_agent(args.agent)), args.limit))
+            if not paths:
+                print("No sessions found in ~/.codex or ~/.claude.", file=sys.stderr)
+                return 1
+            print(style(report.session_header(), "dim"))
             for path in paths:
-                print(report.session_line(loader.load(path)))
+                print(report.session_line(loader.load(path), style))
             return 0
         if args.command == "explain":
             result = explain(loader.find(args.session, _agent(args.agent)))
-            print(report.explanation_json(result) if args.json else report.explanation_text(result))
+            if args.json:
+                print(report.explanation_json(result))
+            elif args.markdown:
+                print(report.explanation_markdown(result))
+            else:
+                print(report.explanation_text(result, style, full=args.full))
             return 0
         window = Window.WEEKLY if args.weekly else Window.SHORT
         sessions = loader.load_recent(Agent(args.agent), window.length, args.at)
@@ -66,7 +81,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if limit_report is None:
             print("No sessions found in that window.", file=sys.stderr)
             return 1
-        print(report.limit_json(limit_report) if args.json else report.limit_text(limit_report))
+        if args.json:
+            print(report.limit_json(limit_report))
+        else:
+            print(report.limit_text(limit_report, style))
         return 0
     except loader.SessionNotFoundError as error:
         print(f"tokwhy: no session matches {error}", file=sys.stderr)

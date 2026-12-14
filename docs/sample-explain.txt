@@ -1,39 +1,60 @@
-Codex session 019b2c4e-demo
-/home/dev/app · gpt-5-codex · 2026-12-10 14:00 (1h23m)
-"make the checkout tests pass"
-40 requests · 3.1M input (93% cached) · 36.0k output · peak context 162.0k · 1 compaction
+tokwhy  Claude session c3f1a9d2   ~/code/trailmap
+"Add offline caching for map tiles, then fix the flaky tile-loader test"
+claude-sonnet-5-5 · 2h06m active over 2 days · 84 requests · Dec 10, 14:00
+12.5M input · 95% cached · 54.6k output · peak context 266.9k
 
-Where it went (cost-weighted)
-  cached input     33%
-  output           32%
-  fresh input      23%
-  subagents        12%
+In short: most of the cost came from re-sending a long conversation (66%) and big tool
+          outputs riding along in context (25%).
 
-Why
-1. Conversation history grew to ~142.0k tokens and was re-sent with every request  [~41% of cost]
-   - on average each request carried ~57.8k tokens of history, peaking at ~142.0k
-   - the prompt passed 100k tokens at request 17
-   - 1 compaction trimmed it
-   fix: Start a fresh session for each task, or compact once a subtask is done.
-2. 13 large tool results stayed in context and were re-sent with every later request  [~38% of cost]
-   - exec_command npm test: up to ~15.0k tokens, run 6x, re-sent as ~1.2M input over later requests
-   - exec_command cat src/checkout/cart.ts: up to ~9.0k tokens, run 7x, re-sent as ~936.0k input over later requests
-   fix: Ask for narrower output (line ranges, `head`, `rg -l`, quiet test flags), or compact after big dumps.
-3. Output and reasoning tokens  [~32% of cost]
-   - 36.0k output tokens over 40 requests
-   - 20.0k of them were reasoning (55%)
-   fix: Lower reasoning effort for routine steps.
-4. A ~20.0k-token fixed prompt was re-sent with all 40 requests  [~14% of cost]
-   - this is the system prompt, tool and MCP schemas, skills and instruction files (AGENTS.md / CLAUDE.md), plus the first message
-   fix: Turn off MCP servers and skills the task does not need, and keep instruction files short.
-5. 6 re-reads of 1 file that had not changed  [~13% of cost]
-   - src/checkout/cart.ts: read 7x, ~54.0k tokens of repeats
-   fix: Point the agent at the lines it needs, or keep key files summarised in AGENTS.md / CLAUDE.md so it does not reopen them.
-6. Subagents: 1 subagent with separate contexts  [~12% of cost]
-   - explorer "find where totals are rounded": 12 requests, 330.0k input
-   fix: Give subagents narrow tasks, and do not fan out for work one thread can do.
-7. 1 cache miss re-processed ~112.5k prompt tokens at full price  [~11% of cost]
-   - idle longer than the 10 min cache lifetime: 1 request, ~112.5k tokens
-   fix: Avoid long pauses mid-task, keep one model per session, and do not edit instruction files while a session runs.
+WHERE THE COST WENT
+  cached input  ██████████░░░░░░░░░░  50%
+  cache writes  ██████░░░░░░░░░░░░░░  32%
+  output        ██░░░░░░░░░░░░░░░░░░  11%
+  subagents     █░░░░░░░░░░░░░░░░░░░   7%
 
-Shares are estimates from list-price ratios, and causes overlap, so they do not add up to 100%.
+WHY  biggest first
+  1  Long conversation re-sent with every request                           66%  ███████░░░
+     Conversation history grew to ~238.9k tokens and was re-sent with every request.
+     · on average each request carried ~120.4k tokens of history, peaking at ~238.9k
+     · the prompt passed 100k tokens at request 26
+     · it was never compacted
+     → Start a fresh session for each task, or compact once a subtask is done.
+
+  2  Big tool outputs kept in context                                       25%  ███░░░░░░░
+     21 large tool results stayed in context and were re-sent with every later request.
+     · Read src/tiles/TileCache.ts: 11 runs of up to ~4.5k tokens, ~2.1M re-sent
+     · Bash pnpm test --run: 10 runs of up to ~4.0k tokens, ~1.7M re-sent
+     → Ask for narrower output (line ranges, `head`, `rg -l`, quiet test flags), or
+       compact after big dumps.
+
+  3  Cache misses                                                           21%  ██░░░░░░░░
+     3 cache misses re-processed ~440.1k prompt tokens at full price.
+     · session resumed after a break of over 1 h: 2 requests, ~297.6k tokens
+     · idle longer than the 5 min cache lifetime: 1 request, ~142.5k tokens
+     → Avoid long pauses mid-task, keep one model per session, and do not edit
+       instruction files while a session runs.
+
+  4  Fixed prompt re-sent with every request                                15%  ██░░░░░░░░
+     A ~28.0k-token fixed prompt was re-sent with all 84 requests.
+     · system prompt, tool and MCP schemas, skills, AGENTS.md / CLAUDE.md
+     → Turn off MCP servers and skills the task does not need, and keep instruction
+       files short.
+
+  5  Unchanged files read again                                             12%  █░░░░░░░░░
+     10 re-reads of 1 file that had not changed.
+     · src/tiles/TileCache.ts: read 11x, ~45.0k tokens of repeats
+     → Point the agent at the lines it needs, or keep key files summarised in AGENTS.md
+       / CLAUDE.md so it does not reopen them.
+
+  6  Output and reasoning                                                   11%  █░░░░░░░░░
+     54.6k output tokens over 84 requests.
+     → Lower reasoning effort for routine steps.
+
+  7  Subagents                                                               7%  █░░░░░░░░░
+     2 subagents each built up their own context.
+     · 6 requests, 339.0k input: "Find every place that fetches map tiles over the
+       network"
+     · 6 requests, 339.0k input: "Check how the service worker caches other assets"
+     → Give subagents narrow tasks, and do not fan out for work one thread can do.
+
+Shares are estimates from list-price ratios. Causes overlap, so they do not add up to 100%.

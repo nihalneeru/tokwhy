@@ -27,28 +27,20 @@ Python 3.10+, no runtime dependencies.
 tokwhy list                 # recent Codex and Claude Code sessions
 tokwhy explain              # explain the latest session
 tokwhy explain 019b2c4e     # by id prefix, or a path to a .jsonl file
+tokwhy explain --full       # every detail line
+tokwhy explain --md         # a Markdown report to paste into an issue or PR
 tokwhy explain --json       # machine-readable
 tokwhy limit                # which sessions used your current Codex 5-hour window
 tokwhy limit --weekly       # the weekly window instead
 tokwhy limit --at 2026-12-10T15:00
 ```
 
-Example (`tokwhy explain`, synthetic session):
+![tokwhy explain output](docs/explain.svg)
 
-```text
-40 requests · 3.1M input (93% cached) · 36.0k output · peak context 162.0k · 1 compaction
+<sub>A made-up session. Plain-text version: [docs/sample-explain.txt](docs/sample-explain.txt).</sub>
 
-Why
-1. 13 large tool results stayed in context and were re-sent with every later request  [~38% of cost]
-   - exec_command npm test: up to ~15.0k tokens, run 6x, re-sent as ~1.2M input over later requests
-   - exec_command cat src/checkout/cart.ts: up to ~9.0k tokens, run 7x, re-sent as ~936.0k input
-   fix: Ask for narrower output (line ranges, `head`, `rg -l`, quiet test flags), or compact after big dumps.
-4. 6 re-reads of 1 file that had not changed  [~13% of cost]
-6. 1 cache miss re-processed ~112.5k prompt tokens at full price  [~11% of cost]
-   - idle for over 10 min, cache expired: 1 request, ~112.5k tokens
-```
-
-Full output: [docs/sample-explain.txt](docs/sample-explain.txt).
+Share a report with `tokwhy explain --md`, which prints Markdown that pastes cleanly into
+a GitHub issue, a PR, or Slack ([example](docs/sample-report.md)).
 
 ## How it works
 

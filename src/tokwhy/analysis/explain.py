@@ -30,6 +30,28 @@ class Kind(str, Enum):
     OUTPUT = "output"
 
 
+HEADLINES: dict[Kind, str] = {
+    Kind.HISTORY: "Long conversation re-sent with every request",
+    Kind.CARRIED: "Big tool outputs kept in context",
+    Kind.CACHE_MISSES: "Cache misses",
+    Kind.BASE_PROMPT: "Fixed prompt re-sent with every request",
+    Kind.REREADS: "Unchanged files read again",
+    Kind.SUBAGENTS: "Subagents",
+    Kind.OUTPUT: "Output and reasoning",
+}
+
+# Used to finish the sentence "Most of the cost came from ...".
+PHRASES: dict[Kind, str] = {
+    Kind.HISTORY: "re-sending a long conversation",
+    Kind.CARRIED: "big tool outputs riding along in context",
+    Kind.CACHE_MISSES: "cache misses",
+    Kind.BASE_PROMPT: "a large fixed prompt",
+    Kind.REREADS: "re-reading unchanged files",
+    Kind.SUBAGENTS: "subagents",
+    Kind.OUTPUT: "output and reasoning",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class Finding:
     kind: Kind
@@ -38,6 +60,14 @@ class Finding:
     details: tuple[str, ...]
     fix: str
     share: float = 0.0
+
+    @property
+    def headline(self) -> str:
+        return HEADLINES[self.kind]
+
+    @property
+    def phrase(self) -> str:
+        return PHRASES[self.kind]
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +99,21 @@ def _short(text: str | None, width: int = 60) -> str:
         return "(unknown)"
     text = " ".join(text.split())
     return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def short_path(path: str, cwd: str | None) -> str:
+    """Show a path relative to the session folder, or its last three parts."""
+    if cwd and path.startswith(cwd.rstrip("/") + "/"):
+        return path[len(cwd.rstrip("/")) + 1 :]
+    parts = path.split("/")
+    return path if len(parts) <= 4 else "…/" + "/".join(parts[-3:])
+
+
+def _label(session: Session, tool: ToolCall) -> str:
+    target = tool.target or ""
+    if (tool.read_paths and target == tool.read_paths[0]) or tool.write_paths:
+        target = short_path(target, session.cwd)
+    return f"{tool.name} {_short(target, 50)}"
 
 
 def _input_weight(session: Session) -> float:
@@ -105,12 +150,12 @@ def _carried(session: Session) -> Finding | None:
 
     ranked = sorted(groups.items(), key=lambda kv: resent(kv[1]), reverse=True)
     details = []
-    for (name, target), rows in ranked[:5]:
+    for _, rows in ranked[:5]:
         size = max(tool.est_tokens for tool, _ in rows)
-        runs = f", run {len(rows)}x" if len(rows) > 1 else ""
+        runs = f"{len(rows)} runs of up to" if len(rows) > 1 else "one result of"
         details.append(
-            f"{name} {_short(target)}: up to ~{fmt_tokens(size)} tokens{runs}, "
-            f"re-sent as ~{fmt_tokens(resent(rows))} input over later requests"
+            f"{_label(session, rows[0][0])}: {runs} ~{fmt_tokens(size)} tokens, "
+            f"~{fmt_tokens(resent(rows))} re-sent"
         )
     count = sum(len(rows) for rows in groups.values())
     return Finding(
@@ -161,7 +206,8 @@ def _rereads(session: Session) -> Finding | None:
         title=f"{plural(count, 're-read')} of {plural(len(rows), 'file')} that had not changed",
         weighted=sum(row[0] for row in rows),
         details=tuple(
-            f"{_short(path)}: read {reads_n}x, ~{fmt_tokens(extra)} tokens of repeats"
+            f"{_short(short_path(path, session.cwd))}: read {reads_n}x, "
+            f"~{fmt_tokens(extra)} tokens of repeats"
             for _, path, reads_n, extra in rows[:5]
         ),
         fix="Point the agent at the lines it needs, or keep key files summarised in AGENTS.md / "
@@ -234,10 +280,7 @@ def _base_prompt(session: Session) -> Finding | None:
         title=f"A ~{fmt_tokens(base)}-token fixed prompt was re-sent with all "
         f"{plural(len(session.calls), 'request')}",
         weighted=base * len(session.calls) * _input_weight(session),
-        details=(
-            "this is the system prompt, tool and MCP schemas, skills and instruction files "
-            "(AGENTS.md / CLAUDE.md), plus the first message",
-        ),
+        details=("system prompt, tool and MCP schemas, skills, AGENTS.md / CLAUDE.md",),
         fix="Turn off MCP servers and skills the task does not need, and keep instruction "
         "files short.",
     )
@@ -256,7 +299,10 @@ def _history(session: Session) -> Finding | None:
     big = next((c for c in session.calls if c.usage.input >= 100_000), None)
     if big:
         details.append(f"the prompt passed 100k tokens at request {big.index + 1}")
-    details.append(f"{plural(len(session.compactions), 'compaction')} trimmed it")
+    if session.compactions:
+        details.append(f"{plural(len(session.compactions), 'compaction')} trimmed it")
+    else:
+        details.append("it was never compacted")
     return Finding(
         kind=Kind.HISTORY,
         title=f"Conversation history grew to ~{fmt_tokens(peak)} tokens and was re-sent "
@@ -271,7 +317,7 @@ def _subagent_name(child: Session) -> str:
     label = child.label or ""
     if label and not label.startswith("agent-"):
         return f'{_short(label, 30)} "{_short(child.title, 50)}"'
-    return f'"{_short(child.title, 70)}"'
+    return f'"{_short(child.title, 60)}"'
 
 
 def _subagents(session: Session) -> Finding | None:
@@ -280,11 +326,11 @@ def _subagents(session: Session) -> Finding | None:
     rows = sorted(session.children, key=lambda c: c.weighted(), reverse=True)
     return Finding(
         kind=Kind.SUBAGENTS,
-        title=f"Subagents: {plural(len(rows), 'subagent')} with separate contexts",
+        title=f"{plural(len(rows), 'subagent')} each built up their own context",
         weighted=sum(child.weighted() for child in rows),
         details=tuple(
-            f"{_subagent_name(child)}: {plural(len(child.calls), 'request')}, "
-            f"{fmt_tokens(child.total_usage.input)} input"
+            f"{plural(len(child.calls), 'request')}, {fmt_tokens(child.total_usage.input)} "
+            f"input: {_subagent_name(child)}"
             for child in rows[:5]
         ),
         fix="Give subagents narrow tasks, and do not fan out for work one thread can do.",
@@ -293,20 +339,16 @@ def _subagents(session: Session) -> Finding | None:
 
 def _output(session: Session) -> Finding | None:
     usage = session.usage
-    weighted = usage.output * WEIGHTS[session.agent].output
     if not usage.output:
         return None
-    details = [f"{fmt_tokens(usage.output)} output tokens over {len(session.calls)} requests"]
+    title = f"{fmt_tokens(usage.output)} output tokens over {plural(len(session.calls), 'request')}"
     if usage.reasoning:
-        details.append(
-            f"{fmt_tokens(usage.reasoning)} of them were reasoning "
-            f"({usage.reasoning * 100 // max(usage.output, 1)}%)"
-        )
+        title += f", {usage.reasoning * 100 // usage.output}% of them reasoning"
     return Finding(
         kind=Kind.OUTPUT,
-        title="Output and reasoning tokens",
-        weighted=weighted,
-        details=tuple(details),
+        title=title,
+        weighted=usage.output * WEIGHTS[session.agent].output,
+        details=(),
         fix="Lower reasoning effort for routine steps.",
     )
 
