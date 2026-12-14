@@ -16,19 +16,16 @@ from enum import Enum
 from tokwhy.models import WEIGHTS, Agent, ModelCall, Session, ToolCall, Usage
 
 BIG_RESULT_TOKENS = 2_000
-LONG_CONTEXT_TOKENS = 64_000
 MIN_MISS_TOKENS = 2_000
-CACHE_TTL: dict[Agent, timedelta] = {
-    Agent.CLAUDE: timedelta(minutes=5),
-    Agent.CODEX: timedelta(minutes=10),
-}
+RESUMED_GAP = timedelta(hours=1)
 
 
 class Kind(str, Enum):
     CARRIED = "carried_results"
     REREADS = "rereads"
     CACHE_MISSES = "cache_misses"
-    LONG_CONTEXT = "long_context"
+    BASE_PROMPT = "base_prompt"
+    HISTORY = "history"
     SUBAGENTS = "subagents"
     OUTPUT = "output"
 
@@ -172,15 +169,26 @@ def _rereads(session: Session) -> Finding | None:
     )
 
 
+def _duration(gap: timedelta) -> str:
+    minutes = gap.total_seconds() / 60
+    if minutes < 90:
+        return f"{minutes:.0f} min"
+    if minutes < 48 * 60:
+        return f"{minutes / 60:.0f} h"
+    return f"{minutes / 1440:.0f} days"
+
+
 def _miss_cause(session: Session, previous: ModelCall, call: ModelCall) -> str:
     if call.index in session.compactions:
         return "context was compacted"
     if previous.model and call.model and previous.model != call.model:
         return "model switched"
     if previous.timestamp and call.timestamp:
-        ttl = CACHE_TTL[session.agent]
-        if call.timestamp - previous.timestamp > ttl:
-            return f"idle for over {int(ttl.total_seconds() // 60)} min, cache expired"
+        gap = call.timestamp - previous.timestamp
+        if gap > RESUMED_GAP:
+            return "session resumed after a break of over 1 h"
+        if gap > session.cache_ttl:
+            return f"idle longer than the {_duration(session.cache_ttl)} cache lifetime"
     return "start of the prompt changed"
 
 
@@ -212,25 +220,58 @@ def _cache_misses(session: Session) -> Finding | None:
     )
 
 
-def _long_context(session: Session) -> Finding | None:
-    weight = _input_weight(session)
-    heavy = [c for c in session.calls if c.usage.input > LONG_CONTEXT_TOKENS]
-    if not heavy:
+def _base_size(session: Session) -> int:
+    """Smallest prompt in the session: system prompt, tool schemas and instruction files."""
+    return min((c.usage.input for c in session.calls if c.usage.input), default=0)
+
+
+def _base_prompt(session: Session) -> Finding | None:
+    base = _base_size(session)
+    if not base:
         return None
-    excess = sum(c.usage.input - LONG_CONTEXT_TOKENS for c in heavy)
-    first = heavy[0].index
     return Finding(
-        kind=Kind.LONG_CONTEXT,
-        title=f"{len(heavy)} of {len(session.calls)} requests carried more than "
-        f"{fmt_tokens(LONG_CONTEXT_TOKENS)} tokens of context",
-        weighted=excess * weight,
+        kind=Kind.BASE_PROMPT,
+        title=f"A ~{fmt_tokens(base)}-token fixed prompt was re-sent with all "
+        f"{plural(len(session.calls), 'request')}",
+        weighted=base * len(session.calls) * _input_weight(session),
         details=(
-            f"context passed {fmt_tokens(LONG_CONTEXT_TOKENS)} at request {first + 1}, "
-            f"peaked at {fmt_tokens(max(c.usage.input for c in heavy))}",
-            plural(len(session.compactions), "compaction"),
+            "this is the system prompt, tool and MCP schemas, skills and instruction files "
+            "(AGENTS.md / CLAUDE.md), plus the first message",
         ),
-        fix="Start a fresh session per task, or compact once a subtask is done.",
+        fix="Turn off MCP servers and skills the task does not need, and keep instruction "
+        "files short.",
     )
+
+
+def _history(session: Session) -> Finding | None:
+    base = _base_size(session)
+    growth = [c.usage.input - base for c in session.calls]
+    if not any(growth):
+        return None
+    peak = max(growth)
+    details = [
+        f"on average each request carried ~{fmt_tokens(sum(growth) / len(growth))} tokens "
+        f"of history, peaking at ~{fmt_tokens(peak)}",
+    ]
+    big = next((c for c in session.calls if c.usage.input >= 100_000), None)
+    if big:
+        details.append(f"the prompt passed 100k tokens at request {big.index + 1}")
+    details.append(f"{plural(len(session.compactions), 'compaction')} trimmed it")
+    return Finding(
+        kind=Kind.HISTORY,
+        title=f"Conversation history grew to ~{fmt_tokens(peak)} tokens and was re-sent "
+        "with every request",
+        weighted=sum(growth) * _input_weight(session),
+        details=tuple(details),
+        fix="Start a fresh session for each task, or compact once a subtask is done.",
+    )
+
+
+def _subagent_name(child: Session) -> str:
+    label = child.label or ""
+    if label and not label.startswith("agent-"):
+        return f'{_short(label, 30)} "{_short(child.title, 50)}"'
+    return f'"{_short(child.title, 70)}"'
 
 
 def _subagents(session: Session) -> Finding | None:
@@ -242,8 +283,8 @@ def _subagents(session: Session) -> Finding | None:
         title=f"Subagents: {plural(len(rows), 'subagent')} with separate contexts",
         weighted=sum(child.weighted() for child in rows),
         details=tuple(
-            f'{_short(child.label or child.id, 30)} "{_short(child.title, 50)}": '
-            f"{len(child.calls)} requests, {fmt_tokens(child.total_usage.input)} input"
+            f"{_subagent_name(child)}: {plural(len(child.calls), 'request')}, "
+            f"{fmt_tokens(child.total_usage.input)} input"
             for child in rows[:5]
         ),
         fix="Give subagents narrow tasks, and do not fan out for work one thread can do.",
@@ -285,7 +326,8 @@ def explain(session: Session) -> Explanation:
         _carried(session),
         _rereads(session),
         _cache_misses(session),
-        _long_context(session),
+        _base_prompt(session),
+        _history(session),
         _subagents(session),
         _output(session),
     ]

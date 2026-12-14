@@ -54,10 +54,12 @@ def _usage(raw: JSONObject) -> Usage:
     fresh = integer(raw, "input_tokens")
     cache_read = integer(raw, "cache_read_input_tokens")
     cache_write = integer(raw, "cache_creation_input_tokens")
+    long_write = integer(obj(raw, "cache_creation"), "ephemeral_1h_input_tokens")
     return Usage(
         input=fresh + cache_read + cache_write,
         cached=cache_read,
         cache_write=cache_write,
+        cache_write_long=min(long_write, cache_write),
         output=integer(raw, "output_tokens"),
     )
 

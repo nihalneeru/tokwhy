@@ -21,7 +21,7 @@ def test_explain_latest_json(
     assert main(["explain", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["session"]["id"] == "only"
-    assert {f["kind"] for f in data["findings"]} >= {"long_context", "output"}
+    assert {f["kind"] for f in data["findings"]} >= {"base_prompt", "history", "output"}
 
     assert main(["limit"]) == 0
     assert main(["list"]) == 0

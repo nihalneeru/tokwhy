@@ -10,26 +10,30 @@ Where it went (cost-weighted)
   subagents        12%
 
 Why
-1. 13 large tool results stayed in context and were re-sent with every later request  [~38% of cost]
+1. Conversation history grew to ~142.0k tokens and was re-sent with every request  [~41% of cost]
+   - on average each request carried ~57.8k tokens of history, peaking at ~142.0k
+   - the prompt passed 100k tokens at request 17
+   - 1 compaction trimmed it
+   fix: Start a fresh session for each task, or compact once a subtask is done.
+2. 13 large tool results stayed in context and were re-sent with every later request  [~38% of cost]
    - exec_command npm test: up to ~15.0k tokens, run 6x, re-sent as ~1.2M input over later requests
    - exec_command cat src/checkout/cart.ts: up to ~9.0k tokens, run 7x, re-sent as ~936.0k input over later requests
    fix: Ask for narrower output (line ranges, `head`, `rg -l`, quiet test flags), or compact after big dumps.
-2. Output and reasoning tokens  [~32% of cost]
+3. Output and reasoning tokens  [~32% of cost]
    - 36.0k output tokens over 40 requests
    - 20.0k of them were reasoning (55%)
    fix: Lower reasoning effort for routine steps.
-3. 20 of 40 requests carried more than 64.0k tokens of context  [~20% of cost]
-   - context passed 64.0k at request 11, peaked at 162.0k
-   - 1 compaction
-   fix: Start a fresh session per task, or compact once a subtask is done.
-4. 6 re-reads of 1 file that had not changed  [~13% of cost]
+4. A ~20.0k-token fixed prompt was re-sent with all 40 requests  [~14% of cost]
+   - this is the system prompt, tool and MCP schemas, skills and instruction files (AGENTS.md / CLAUDE.md), plus the first message
+   fix: Turn off MCP servers and skills the task does not need, and keep instruction files short.
+5. 6 re-reads of 1 file that had not changed  [~13% of cost]
    - src/checkout/cart.ts: read 7x, ~54.0k tokens of repeats
    fix: Point the agent at the lines it needs, or keep key files summarised in AGENTS.md / CLAUDE.md so it does not reopen them.
-5. 1 subagent ran with their own context  [~12% of cost]
+6. Subagents: 1 subagent with separate contexts  [~12% of cost]
    - explorer "find where totals are rounded": 12 requests, 330.0k input
    fix: Give subagents narrow tasks, and do not fan out for work one thread can do.
-6. 1 cache miss re-processed ~112.5k prompt tokens at full price  [~11% of cost]
-   - idle for over 10 min, cache expired: 1 request, ~112.5k tokens
+7. 1 cache miss re-processed ~112.5k prompt tokens at full price  [~11% of cost]
+   - idle longer than the 10 min cache lifetime: 1 request, ~112.5k tokens
    fix: Avoid long pauses mid-task, keep one model per session, and do not edit instruction files while a session runs.
 
 Shares are estimates from list-price ratios, and causes overlap, so they do not add up to 100%.

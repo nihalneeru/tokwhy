@@ -188,13 +188,19 @@ class ClaudeLog:
         output: int = 200,
         tool: tuple[str, str, dict[str, Any]] | None = None,
         sidechain: bool = False,
+        hour_cache: bool = False,
     ) -> ClaudeLog:
-        usage = {
+        usage: dict[str, Any] = {
             "input_tokens": fresh,
             "cache_read_input_tokens": read,
             "cache_creation_input_tokens": write,
             "output_tokens": output,
         }
+        if hour_cache:
+            usage["cache_creation"] = {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": write,
+            }
         blocks: list[dict[str, Any]] = [{"type": "text", "text": "ok"}]
         if tool:
             blocks.append({"type": "tool_use", "id": tool[0], "name": tool[1], "input": tool[2]})

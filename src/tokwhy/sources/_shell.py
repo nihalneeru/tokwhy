@@ -76,7 +76,7 @@ def read_paths(command: str) -> tuple[str, ...]:
                 continue
             if arg.startswith("-") or arg.startswith(">") or arg.startswith("<"):
                 continue
-            if arg.isdigit():
-                continue
+            if arg.isdigit() or "$" in arg or "*" in arg:
+                continue  # numbers, shell variables and globs are not file names
             found.append(arg)
     return tuple(found)

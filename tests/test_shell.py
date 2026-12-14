@@ -15,6 +15,7 @@ from tokwhy.sources._shell import read_paths
         ("rg -n TODO src", ()),
         ("cat a.py > out.txt", ("a.py",)),
         ("ls -la", ()),
+        ('cat "$F" notes/*.md', ()),
     ],
 )
 def test_read_paths(command: str, expected: tuple[str, ...]) -> None:

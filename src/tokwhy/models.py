@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
+from itertools import pairwise
 from pathlib import Path
 
 
@@ -24,6 +25,8 @@ class Usage:
     input: int = 0
     cached: int = 0
     cache_write: int = 0
+    cache_write_long: int = 0
+    """Part of ``cache_write`` stored with a 1-hour lifetime (Claude), which costs more."""
     output: int = 0
     reasoning: int = 0
 
@@ -37,6 +40,7 @@ class Usage:
             input=self.input + other.input,
             cached=self.cached + other.cached,
             cache_write=self.cache_write + other.cache_write,
+            cache_write_long=self.cache_write_long + other.cache_write_long,
             output=self.output + other.output,
             reasoning=self.reasoning + other.reasoning,
         )
@@ -52,13 +56,15 @@ class Weights:
     fresh: float = 1.0
     cached: float = 0.1
     cache_write: float = 1.25
+    cache_write_long: float = 2.0
     output: float = 8.0
 
     def cost(self, usage: Usage) -> float:
         return (
             usage.fresh * self.fresh
             + usage.cached * self.cached
-            + usage.cache_write * self.cache_write
+            + (usage.cache_write - usage.cache_write_long) * self.cache_write
+            + usage.cache_write_long * self.cache_write_long
             + usage.output * self.output
         )
 
@@ -153,6 +159,22 @@ class Session:
             if call.model:
                 seen[call.model] = None
         return list(seen)
+
+    @property
+    def active_time(self) -> timedelta:
+        """Time spent working, counting gaps of up to 30 minutes between requests."""
+        stamps = sorted(c.timestamp for c in self.calls if c.timestamp)
+        gaps = (b - a for a, b in pairwise(stamps))
+        return sum((g for g in gaps if g <= timedelta(minutes=30)), timedelta())
+
+    @property
+    def cache_ttl(self) -> timedelta:
+        """How long a cached prompt prefix survives between requests."""
+        if self.agent is Agent.CLAUDE:
+            if any(c.usage.cache_write_long for c in self.calls):
+                return timedelta(hours=1)
+            return timedelta(minutes=5)
+        return timedelta(minutes=10)
 
     @property
     def ended_at(self) -> datetime | None:

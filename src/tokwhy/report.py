@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +16,24 @@ def _when(stamp: datetime | None) -> str:
     return stamp.astimezone().strftime("%Y-%m-%d %H:%M") if stamp else "?"
 
 
+MINOR_SHARE = 0.01
+
+
+def _hm(delta: timedelta) -> str:
+    minutes = int(delta.total_seconds() // 60)
+    return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
+
+
 def _duration(session: Session) -> str:
     if not (session.started_at and session.ended_at):
         return ""
-    minutes = int((session.ended_at - session.started_at).total_seconds() // 60)
-    return f" ({minutes // 60}h{minutes % 60:02d}m)" if minutes >= 60 else f" ({minutes}m)"
+    span = session.ended_at - session.started_at
+    active = session.active_time
+    if span - active > timedelta(hours=1):
+        days = span.total_seconds() / 86400
+        over = f"{days:.0f} days" if days >= 1.5 else _hm(span)
+        return f", {_hm(active)} active over {over}"
+    return f" ({_hm(span)})"
 
 
 def _home(path: str | None) -> str:
@@ -62,14 +75,20 @@ def explanation_text(result: Explanation) -> str:
         "Where it went (cost-weighted)",
     ]
     for name, value in sorted(result.breakdown.items(), key=lambda kv: kv[1], reverse=True):
+        if result.weighted_total and value / result.weighted_total < 0.005:
+            continue
         lines.append(f"  {name:14} {_pct(value, result.weighted_total)}")
     lines += ["", "Why"]
-    if not result.findings:
+    major = [f for f in result.findings if f.share >= MINOR_SHARE]
+    minor = [f for f in result.findings if f.share < MINOR_SHARE]
+    if not major:
         lines.append("  Nothing stood out.")
-    for number, finding in enumerate(result.findings, 1):
+    for number, finding in enumerate(major, 1):
         lines.append(f"{number}. {finding.title}  [~{finding.share * 100:.0f}% of cost]")
         lines += [f"   - {detail}" for detail in finding.details]
         lines.append(f"   fix: {finding.fix}")
+    if minor:
+        lines.append("Minor (under 1% each): " + "; ".join(f.title for f in minor))
     lines += [
         "",
         "Shares are estimates from list-price ratios, and causes overlap, "
