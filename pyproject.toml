@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tokwhy"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Explain why a Codex or Claude Code session used up its tokens, and why your 5-hour limit ran out."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -12,13 +12,27 @@ license = "MIT"
 authors = [{ name = "nihalneeru" }]
 keywords = ["codex", "claude-code", "tokens", "profiler", "llm", "coding-agent"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development",
+    "Topic :: Utilities",
     "Typing :: Typed",
 ]
 dependencies = ["zstandard>=0.22; python_version < '3.14'"]
+
+[project.urls]
+Homepage = "https://github.com/nihalneeru/tokwhy"
+Issues = "https://github.com/nihalneeru/tokwhy/issues"
+Changelog = "https://github.com/nihalneeru/tokwhy/blob/main/CHANGELOG.md"
 
 [project.scripts]
 tokwhy = "tokwhy.cli:main"
@@ -28,6 +42,9 @@ dev = ["pytest>=8", "mypy>=1.11", "ruff>=0.6"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tokwhy"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml"]
 
 [tool.mypy]
 strict = true

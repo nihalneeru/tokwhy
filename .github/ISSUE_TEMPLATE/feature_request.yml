@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest a new cause to detect, an agent to support, or an output format
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to understand about your sessions?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How tokwhy could show it. Redacted example output is welcome.

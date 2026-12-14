@@ -11,6 +11,7 @@ from typing import Any
 from tokwhy.analysis.explain import Explanation, Finding, fmt_tokens, plural
 from tokwhy.analysis.limit import LimitReport
 from tokwhy.models import Session
+from tokwhy.redact import REDACTED_FOLDER
 from tokwhy.style import PLAIN, Style
 
 MINOR_SHARE = 0.01
@@ -51,6 +52,8 @@ def duration(session: Session) -> str:
 def _home(path: str | None) -> str:
     if not path:
         return "?"
+    if path == REDACTED_FOLDER:
+        return path
     home = str(Path.home())
     return "~" + path[len(home) :] if path.startswith(home) else path
 

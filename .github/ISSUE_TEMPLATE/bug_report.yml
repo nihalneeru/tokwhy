@@ -1,0 +1,41 @@
+name: Bug report
+description: tokwhy crashed, misread a log, or explained something wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Please do not attach raw session logs**: they contain your
+        prompts, code and command output. Use `--redact`, which removes them.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you run, what did you expect, and what did you get?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Redacted output
+      description: Paste the output of `tokwhy explain --json --redact` (or the error and traceback).
+      render: json
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options: [Codex CLI, Claude Code, Both]
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent version
+      description: Output of `codex --version` or `claude --version`
+  - type: input
+    id: versions
+    attributes:
+      label: tokwhy, Python and OS
+      description: e.g. tokwhy 0.1.0, Python 3.12, macOS 15
+    validations:
+      required: true

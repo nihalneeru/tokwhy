@@ -12,6 +12,7 @@ from tokwhy import __version__, loader, report
 from tokwhy.analysis import explain, explain_limit
 from tokwhy.analysis.limit import Window
 from tokwhy.models import Agent
+from tokwhy.redact import redact
 from tokwhy.style import PLAIN, Style
 
 
@@ -44,6 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
     output.add_argument("--json", action="store_true", help="print JSON")
     output.add_argument("--markdown", "--md", action="store_true", help="print a Markdown report")
     why.add_argument("--full", action="store_true", help="show every detail line")
+    why.add_argument(
+        "--redact",
+        action="store_true",
+        help="hide prompts, folders, file names and commands (for sharing)",
+    )
 
     limit = commands.add_parser("limit", help="explain which sessions used up a limit window")
     limit.add_argument("--agent", choices=["codex", "claude"], default="codex")
@@ -55,6 +61,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        # Bars and arrows are Unicode; never crash on a console that cannot show them.
+        sys.stdout.reconfigure(errors="replace")
     style = PLAIN if args.no_color else Style.auto()
     try:
         if args.command == "list":
@@ -67,7 +76,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(report.session_line(loader.load(path), style))
             return 0
         if args.command == "explain":
-            result = explain(loader.find(args.session, _agent(args.agent)))
+            session = loader.find(args.session, _agent(args.agent))
+            result = explain(redact(session) if args.redact else session)
             if args.json:
                 print(report.explanation_json(result))
             elif args.markdown:
