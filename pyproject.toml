@@ -38,7 +38,7 @@ Changelog = "https://github.com/nihalneeru/tokwhy/blob/main/CHANGELOG.md"
 tokwhy = "tokwhy.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "mypy>=1.11", "ruff>=0.6"]
+dev = ["pytest>=8", "mypy>=1.11", "ruff>=0.6", "zstandard>=0.22"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tokwhy"]
