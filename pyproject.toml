@@ -18,7 +18,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = ["zstandard>=0.22; python_version < '3.14'"]
 
 [project.scripts]
 tokwhy = "tokwhy.cli:main"

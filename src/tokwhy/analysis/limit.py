@@ -48,6 +48,9 @@ class LimitReport:
     end: datetime
     used_percent: float | None
     rows: list[LimitRow]
+    before_first: float = 0.0
+    """Points already used when the first logged reading came in: other devices, the
+    web app, or sessions whose logs are gone."""
 
     @property
     def measured(self) -> bool:
@@ -96,6 +99,10 @@ def explain_limit(
     by_id = {s.id: s for s in flat}
 
     samples = _all_samples(flat, window)
+    if samples:
+        # Follow the limit the most recent request was metered against.
+        limit_id = samples[-1].limit_id
+        samples = [s for s in samples if s.limit_id == limit_id]
     anchor = at or (samples[-1].timestamp if samples else latest_activity(flat))
     if anchor is None:
         return None
@@ -106,13 +113,19 @@ def explain_limit(
     # readings from being counted twice, so the shares always sum to the final percent.
     percent: dict[str, float] = defaultdict(float)
     used: float | None = None
+    before_first = 0.0
     for sample in samples:
         if not start <= sample.timestamp <= end:
             continue
-        rise = sample.used_percent - (used or 0.0)
+        if used is None:
+            # The first reading already includes whatever was used before it, and that
+            # request's own share cannot be told apart from it.
+            before_first = used = sample.used_percent
+            continue
+        rise = sample.used_percent - used
         if rise > 0:
             percent[_root(by_id.get(sample.session_id, flat[0]), by_id).id] += rise
-        used = max(used or 0.0, sample.used_percent)
+        used = max(used, sample.used_percent)
 
     weighted: dict[str, float] = defaultdict(float)
     requests: dict[str, int] = defaultdict(int)
@@ -135,4 +148,11 @@ def explain_limit(
         for rid in roots
     ]
     rows.sort(key=lambda r: (r.percent or 0.0, r.weighted), reverse=True)
-    return LimitReport(window=window, start=start, end=end, used_percent=used, rows=rows)
+    return LimitReport(
+        window=window,
+        start=start,
+        end=end,
+        used_percent=used,
+        rows=rows,
+        before_first=before_first,
+    )

@@ -2,18 +2,49 @@
 
 from __future__ import annotations
 
+import io
 import json
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 JSONObject = dict[str, Any]
 
 
+class ZstdUnavailableError(RuntimeError):
+    """Raised for a ``.jsonl.zst`` file when no zstd decoder is installed."""
+
+
+def _open_zstd(path: Path) -> IO[str]:
+    try:  # Python 3.14+ ships zstd in the standard library.
+        from compression import zstd  # type: ignore[import-not-found,unused-ignore]
+
+        handle: IO[str] = zstd.open(path, "rt", encoding="utf-8", errors="replace")
+        return handle
+    except ImportError:
+        pass
+    try:
+        import zstandard
+    except ImportError as error:
+        raise ZstdUnavailableError(
+            f"{path.name} is zstd-compressed; install tokwhy with its dependencies "
+            "(the `zstandard` package) to read it"
+        ) from error
+    reader = zstandard.ZstdDecompressor().stream_reader(path.open("rb"), closefd=True)
+    return io.TextIOWrapper(reader, encoding="utf-8", errors="replace")
+
+
+def open_text(path: Path) -> IO[str]:
+    """Open a plain or ``.zst``-compressed log file as text."""
+    if path.suffix == ".zst":
+        return _open_zstd(path)
+    return path.open(encoding="utf-8", errors="replace")
+
+
 def iter_jsonl(path: Path) -> Iterator[JSONObject]:
-    """Yield each JSON object in a ``.jsonl`` file, skipping blank or broken lines."""
-    with path.open(encoding="utf-8", errors="replace") as handle:
+    """Yield each JSON object in a ``.jsonl`` (or ``.jsonl.zst``) file, skipping broken lines."""
+    with open_text(path) as handle:
         for line in handle:
             line = line.strip()
             if not line:

@@ -1,0 +1,5 @@
+[
+ {"kind":"shell","cmd":"cat README.md 2>/dev/null; ls"},
+ {"kind":"shell","cmd":"git log --oneline | head -5"},
+ {"kind":"msg","text":"The repo has no README yet; nothing to update.","out":200}
+]

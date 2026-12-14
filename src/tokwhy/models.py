@@ -117,6 +117,8 @@ class RateLimitSample:
     resets_at: datetime | None
     session_id: str
     call_index: int
+    limit_id: str = "codex"
+    """Codex can meter several limits (e.g. ``codex``, ``codex_other``)."""
 
 
 @dataclass(slots=True)

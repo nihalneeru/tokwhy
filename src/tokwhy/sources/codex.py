@@ -45,20 +45,27 @@ def codex_home() -> Path:
 def session_files(home: Path | None = None) -> Iterator[Path]:
     """Yield every rollout file, newest first."""
     base = home or codex_home()
-    files: list[Path] = []
+    found: dict[Path, Path] = {}
     for sub in ("sessions", "archived_sessions"):
         root = base / sub
-        if root.is_dir():
-            files.extend(root.rglob("rollout-*.jsonl"))
-    yield from sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
+        if not root.is_dir():
+            continue
+        # Codex compresses older rollouts to .jsonl.zst; prefer the plain file if both exist.
+        for path in root.rglob("rollout-*.jsonl.zst"):
+            found.setdefault(path.with_suffix(""), path)
+        for path in root.rglob("rollout-*.jsonl"):
+            found[path] = path
+    yield from sorted(found.values(), key=lambda p: p.stat().st_mtime, reverse=True)
 
 
 def _usage(raw: JSONObject) -> Usage:
     input_tokens = integer(raw, "input_tokens")
     cached = integer(raw, "cached_input_tokens") or integer(raw, "cache_read_input_tokens")
+    cached = min(cached, input_tokens)
     return Usage(
         input=input_tokens,
-        cached=min(cached, input_tokens),
+        cached=cached,
+        cache_write=min(integer(raw, "cache_write_input_tokens"), input_tokens - cached),
         output=integer(raw, "output_tokens"),
         reasoning=integer(raw, "reasoning_output_tokens"),
     )
@@ -68,6 +75,7 @@ def _diff(total: Usage, previous: Usage) -> Usage:
     return Usage(
         input=max(0, total.input - previous.input),
         cached=max(0, total.cached - previous.cached),
+        cache_write=max(0, total.cache_write - previous.cache_write),
         output=max(0, total.output - previous.output),
         reasoning=max(0, total.reasoning - previous.reasoning),
     )
@@ -75,6 +83,9 @@ def _diff(total: Usage, previous: Usage) -> Usage:
 
 def subagent_of(source: object) -> tuple[str | None, str | None]:
     """Return ``(parent_id, label)`` from a ``session_meta.source`` value."""
+    internal = source.get("internal") if isinstance(source, dict) else None
+    if isinstance(internal, str):
+        return None, f"internal {internal}"  # Codex's own background threads, e.g. guardian
     sub = obj(source, "subagent")
     if not sub:
         if isinstance(source, dict) and isinstance(source.get("subagent"), str):
@@ -141,7 +152,7 @@ def read_header(path: Path) -> JSONObject:
 
 def parse(path: Path) -> Session:
     """Parse one rollout file. Subagents are linked separately by :mod:`tokwhy.loader`."""
-    session = Session(agent=Agent.CODEX, id=path.stem, path=path)
+    session = Session(agent=Agent.CODEX, id=path.name.split(".")[0], path=path)
     model: str | None = None
     previous_total = Usage()
     pending: dict[str, _Pending] = {}
@@ -247,6 +258,7 @@ def _token_count(
                     resets_at=parse_time(window.get("resets_at")),
                     session_id=session.id,
                     call_index=len(session.calls),
+                    limit_id=string(limits, "limit_id") or "codex",
                 )
             )
     if not info:

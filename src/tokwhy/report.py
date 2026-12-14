@@ -61,7 +61,9 @@ def _clip(text: str | None, width: int) -> str:
 
 
 def _short_id(session: Session) -> str:
-    return session.id.split(":")[0][:8]
+    """Last 8 characters of the id. Codex ids are UUIDv7, so their start is a timestamp
+    that sessions from the same minute share; the end is random."""
+    return session.id.split(":")[0][-8:]
 
 
 def summary(result: Explanation) -> str:
@@ -191,6 +193,12 @@ def limit_text(report: LimitReport, style: Style = PLAIN) -> str:
             f"{_short_id(row.session)}  {plural(row.requests, 'request'):>12}  "
             f"{_clip(row.session.title, 40)}"
         )
+    if report.before_first:
+        out.append(
+            f"  {style(f'{report.before_first:5.1f} pts', 'dim')}  "
+            f"{style.bar(report.before_first / 100, 12)}  "
+            + style("already used before the first logged request (web, other devices)", "dim")
+        )
     if report.rows:
         out += ["", style(f"Next: tokwhy explain {_short_id(report.rows[0].session)}", "green")]
     return "\n".join(out)
@@ -281,6 +289,7 @@ def limit_json(report: LimitReport) -> str:
         "start": report.start.isoformat(),
         "end": report.end.isoformat(),
         "used_percent": report.used_percent,
+        "before_first_logged_request": report.before_first,
         "sessions": [
             {**_session_json(r.session), "percent": r.percent, "weighted": round(r.weighted)}
             for r in report.rows

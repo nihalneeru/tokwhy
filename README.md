@@ -19,7 +19,8 @@ Everything runs locally. Nothing is uploaded.
 uv tool install git+https://github.com/nihalneeru/tokwhy  # until it is on PyPI
 ```
 
-Python 3.10+, no runtime dependencies.
+Python 3.10+. The only dependency is `zstandard` (on Python below 3.14), for the compressed
+`.jsonl.zst` files Codex keeps older sessions in.
 
 ## Use
 
@@ -54,8 +55,9 @@ ratio (cached input ≈ 0.1× fresh input, output ≈ 5–8×) so different kind
 These are estimates for ranking, not a bill, and causes overlap.
 
 For `limit`, Codex logs the limit's `used_percent` after every request. Each new high-water
-mark is charged to the session (and its subagents) whose request produced it, so the
-per-session shares add up to the window's total. Claude Code logs no limit readings, so
+mark is charged to the session (and its subagents) whose request produced it. Whatever was
+already used at the first logged reading (the web app, another machine, deleted logs) is
+shown on its own line, so the rows add up to the window's total. Claude Code logs no limit readings, so
 for Claude the window is estimated from weighted tokens.
 
 ## Develop
@@ -66,6 +68,10 @@ uv run pytest
 uv run mypy          # strict
 uv run ruff check . && uv run ruff format --check .
 ```
+
+No Codex logs of your own? [tools/codex-sim](tools/codex-sim) runs the real Codex CLI
+against a scripted fake model and leaves genuine rollout files behind, no OpenAI account
+needed. The Codex test fixtures come from it.
 
 See [docs/plan.md](docs/plan.md) for the roadmap.
 
